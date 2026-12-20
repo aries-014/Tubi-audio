@@ -1,0 +1,7 @@
+name = "pwa-audio-proxy"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_HOSTS = "www.soundhelix.com,*.cdn.example.com"
+ALLOWED_ORIGINS = "https://pwa-audio-app.pages.dev,http://localhost:8788"
