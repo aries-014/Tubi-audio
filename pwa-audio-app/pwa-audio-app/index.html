@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PWA Audio" />
+  <title>PWA Background Audio Studio</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --surface: #0b1220; --text: #f8fafc;
+      --muted: #94a3b8; --accent: #38bdf8; --ok: #16a34a;
+      --warn-bg: #451a03; --warn-border: #f59e0b; --err-bg: #450a0a; --err-border: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { margin: 0; padding: 18px 16px 40px; background: var(--bg); color: var(--text); display: flex; justify-content: center; }
+    .app { width: 100%; max-width: 620px; }
+    .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; border: 1px solid rgba(148,163,184,.14); }
+    .alert { display: none; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; font-size: 13px; line-height: 1.45; border: 1px solid var(--warn-border); background: var(--warn-bg); color: #fde68a; }
+    .alert.error { border-color: var(--err-border); background: var(--err-bg); color: #fecaca; }
+    .alert-head { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; }
+    .alert-close { background: transparent; color: inherit; padding: 0 4px; font-size: 15px; }
+    .now-playing { display: flex; gap: 14px; align-items: center; }
+    .cover { width: 68px; height: 68px; border-radius: 12px; object-fit: cover; background: #334155; flex-shrink: 0; }
+    .title { font-weight: 700; font-size: 16px; }
+    .artist { color: var(--muted); font-size: 13px; margin-top: 2px; }
+    .seek-wrap { margin-top: 12px; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    .time-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .controls { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+    button { border: 0; border-radius: 10px; padding: 9px 13px; background: #334155; color: var(--text); font-weight: 600; cursor: pointer; font-size: 13px; }
+    button.primary { background: var(--accent); color: #0f172a; }
+    button.active-toggle { background: var(--ok); color: #fff; }
+    button.ghost { background: var(--surface); color: var(--muted); border: 1px solid #334155; }
+    .row { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
+    input[type="url"], input[type="text"] { flex: 1; border-radius: 10px; border: 1px solid #334155; background: var(--surface); color: var(--text); padding: 10px 12px; min-width: 180px; font-size: 13px; }
+    .label { font-size: 12px; color: var(--muted); margin-top: 8px; display: block; }
+    .track { padding: 10px 12px; border-radius: 10px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .track:hover, .track.active { background: #334155; }
+    .track-meta { min-width: 0; }
+    .track-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .track-sub { font-size: 12px; color: var(--muted); }
+    .track-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
+    .log { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #cbd5e1; white-space: pre-wrap; max-height: 220px; overflow: auto; background: var(--surface); padding: 10px; border-radius: 10px; }
+    .pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--surface); color: var(--muted); margin-left: 8px; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div id="alertBox" class="alert" role="alert">
+      <div class="alert-head"><span id="alertTitle">Cảnh báo</span><button id="alertClose" class="alert-close" aria-label="Đóng">✕</button></div>
+      <div id="alertBody" style="margin-top:4px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><strong>Proxy Cloudflare Worker</strong><span id="swBadge" class="pill">SW: checking</span></div>
+      <div class="row">
+        <input id="proxyUrl" type="url" placeholder="https://your-worker.workers.dev" />
+        <button id="toggleProxyBtn" class="active-toggle">Proxy: ON</button>
+        <button id="checkProxyBtn">Kiểm tra</button>
+      </div>
+      <small id="proxyStatus" class="label">Chưa kiểm tra proxy.</small>
+    </div>
+
+    <div class="card">
+      <div class="now-playing">
+        <img id="cover" class="cover" alt="Cover" />
+        <div style="min-width:0;flex:1;"><div id="title" class="title">Chưa phát bài nào</div><div id="artist" class="artist">Chạm Play để kích hoạt Media Session</div></div>
+      </div>
+      <audio id="bg-player" playsinline preload="metadata" crossorigin="anonymous"></audio>
+      <div class="seek-wrap">
+        <input id="seekSlider" type="range" min="0" max="100" step="0.5" value="0" aria-label="Tua thời gian" />
+        <div class="time-row"><span id="curTime">00:00</span><span id="durTime">00:00</span></div>
+      </div>
+      <div class="controls">
+        <button id="prevBtn">Prev</button>
+        <button id="playBtn" class="primary">Play / Pause</button>
+        <button id="nextBtn">Next</button>
+        <button id="loopBtn" class="ghost">Loop: OFF</button>
+      </div>
+      <div class="row">
+        <input id="customTitle" type="text" placeholder="Tên bài (tuỳ chọn)" style="max-width:170px;" />
+        <input id="customUrl" type="url" placeholder="Dán link .m4a / .mp3 / .m3u8..." />
+        <button id="addBtn">Thêm</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><strong>Playlist</strong><span id="proxyBadge" class="pill">Direct URL</span></div>
+        <button id="resetTracksBtn" class="ghost btn-sm">Khôi phục mẫu</button>
+      </div>
+      <div id="playlist" style="margin-top:8px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <strong>Event Log &amp; Debug</strong>
+        <div style="display:flex;gap:6px;"><button id="copyJsonBtn" class="ghost btn-sm">Copy JSON</button><button id="clearLogBtn" class="ghost btn-sm">Xoá log</button></div>
+      </div>
+      <div id="log" class="log" style="margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEYS = { proxyUrl: 'pwa_audio_worker_proxy_url_v2', proxyEnabled: 'pwa_audio_worker_proxy_enabled_v2', tracks: 'pwa_audio_tracks_v2', loop: 'pwa_audio_loop_v2' };
+    const DEFAULT_TRACKS = [
+      { title: 'Sample Track 1 (MP3)', artist: 'SoundHelix', album: 'iOS Lock Screen Test', coverUrl: 'https://picsum.photos/seed/track1/512/512', audioUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3' },
+      { title: 'Sample Track 2 (MP3)', artist: 'SoundHelix', album: 'iOS Lock Screen Test', coverUrl: 'https://picsum.photos/seed/track2/512/512', audioUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3' }
+    ];
+    const manifestObj = { name: 'PWA Background Audio Studio', short_name: 'PWA Audio', start_url: './', display: 'standalone', background_color: '#0f172a', theme_color: '#0f172a' };
+    const manifestEl = document.createElement('link');
+    manifestEl.rel = 'manifest';
+    manifestEl.href = URL.createObjectURL(new Blob([JSON.stringify(manifestObj)], { type: 'application/json' }));
+    document.head.appendChild(manifestEl);
+
+    const audio = document.getElementById('bg-player');
+    const titleEl = document.getElementById('title'), artistEl = document.getElementById('artist'), coverEl = document.getElementById('cover');
+    const seekSlider = document.getElementById('seekSlider'), curTimeEl = document.getElementById('curTime'), durTimeEl = document.getElementById('durTime');
+    const playlistEl = document.getElementById('playlist'), logEl = document.getElementById('log'), proxyInput = document.getElementById('proxyUrl');
+    const toggleProxyBtn = document.getElementById('toggleProxyBtn'), checkProxyBtn = document.getElementById('checkProxyBtn'), loopBtn = document.getElementById('loopBtn');
+    const proxyStatusEl = document.getElementById('proxyStatus'), proxyBadgeEl = document.getElementById('proxyBadge'), swBadgeEl = document.getElementById('swBadge');
+    const alertBox = document.getElementById('alertBox'), alertTitle = document.getElementById('alertTitle'), alertBody = document.getElementById('alertBody');
+
+    let tracks = loadTracks(), currentIndex = 0, isSeeking = false, lastPrefetchKey = '', isPreloading = false;
+    let proxyEnabled = localStorage.getItem(STORAGE_KEYS.proxyEnabled) !== 'false';
+    let loopPlaylist = localStorage.getItem(STORAGE_KEYS.loop) === 'true';
+    const logs = [];
+    proxyInput.value = localStorage.getItem(STORAGE_KEYS.proxyUrl) || '';
+
+    function loadTracks() {
+      try { const p = JSON.parse(localStorage.getItem(STORAGE_KEYS.tracks) || 'null'); return Array.isArray(p) && p.length ? p : structuredClone(DEFAULT_TRACKS); }
+      catch { return structuredClone(DEFAULT_TRACKS); }
+    }
+    const saveTracks = () => localStorage.setItem(STORAGE_KEYS.tracks, JSON.stringify(tracks));
+    const fmtTime = (s) => (!Number.isFinite(s) || s < 0 ? '00:00' : `${String(Math.floor(s/60)).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}`);
+    const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    function log(msg, meta = null) {
+      logs.unshift({ t: new Date().toISOString(), msg, ...(meta ? { meta } : {}) });
+      if (logs.length > 200) logs.pop();
+      logEl.textContent = logs.map((x) => `[${x.t.slice(11,19)}] ${x.msg}${x.meta ? ' '+JSON.stringify(x.meta) : ''}`).join('\n');
+    }
+    function showAlert(t, m, err = false) { alertTitle.textContent = t; alertBody.textContent = m; alertBox.className = err ? 'alert error' : 'alert'; alertBox.style.display = 'block'; log('ALERT: '+t, { message: m }); }
+    const hideAlert = () => { alertBox.style.display = 'none'; };
+    function getNormalizedProxyBase() {
+      const raw = proxyInput.value.trim().replace(/\/+$/, '');
+      if (!raw) return '';
+      try { const u = new URL(raw); return (u.protocol === 'https:' || u.protocol === 'http:') ? u.origin + u.pathname.replace(/\/+$/, '') : ''; }
+      catch { return ''; }
+    }
+    function syncUI() {
+      toggleProxyBtn.textContent = proxyEnabled ? 'Proxy: ON' : 'Proxy: OFF';
+      toggleProxyBtn.className = proxyEnabled ? 'active-toggle' : '';
+      proxyBadgeEl.textContent = (proxyEnabled && getNormalizedProxyBase()) ? 'Wrapped via Worker' : 'Direct URL';
+      loopBtn.textContent = loopPlaylist ? 'Loop: ON' : 'Loop: OFF';
+      loopBtn.className = loopPlaylist ? 'active-toggle' : 'ghost';
+    }
+    const buildPlaybackUrl = (u) => (proxyEnabled && getNormalizedProxyBase()) ? `${getNormalizedProxyBase()}/?url=${encodeURIComponent(u)}` : u;
+    const isLikelyM3u8 = (u) => { try { return new URL(u).pathname.toLowerCase().endsWith('.m3u8'); } catch { return u.toLowerCase().includes('.m3u8'); } };
+
+    async function probeStreamBeforePlay(rawUrl, playbackUrl) {
+      if (!proxyEnabled || !getNormalizedProxyBase()) return true;
+      try {
+        if (isLikelyM3u8(rawUrl)) {
+          const res = await fetch(playbackUrl);
+          if (res.status === 403) { showAlert('Lỗi 403 (.m3u8)', 'Manifest trả 403.', true); return false; }
+          if (!res.ok) { showAlert(`Lỗi .m3u8 (${res.status})`, 'Không tải được manifest.', true); return false; }
+          const text = await res.text();
+          if (!text.includes('#EXTM3U')) { showAlert('Lỗi định dạng .m3u8', 'Thiếu #EXTM3U.', true); return false; }
+          if (!text.includes('/?url=')) showAlert('Cảnh báo rewrite .m3u8', 'Chưa thấy URI rewrite qua Worker.');
+          return true;
+        }
+        const res = await fetch(playbackUrl, { method: 'GET', headers: { Range: 'bytes=0-1023' } });
+        if (res.status === 403 || res.headers.get('X-Proxy-Upstream-Status') === '403') { showAlert('Lỗi 403', 'Worker/nguồn từ chối.', true); return false; }
+        return true;
+      } catch (e) { log('Probe skipped', { error: e.message }); return true; }
+    }
+
+    function updateMediaSession(track) {
+      if (!('mediaSession' in navigator)) return;
+      navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist || 'Unknown', album: track.album || 'PWA Audio', artwork: track.coverUrl ? [{ src: track.coverUrl, sizes: '512x512', type: 'image/jpeg' }] : [] });
+      navigator.mediaSession.setActionHandler('play', () => audio.play().catch((e) => log('MS play err', { error: e.message })));
+      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', () => playTrack(currentIndex - 1));
+      navigator.mediaSession.setActionHandler('nexttrack', () => playTrack(currentIndex + 1));
+      navigator.mediaSession.setActionHandler('seekto', (d) => { if (typeof d.seekTime === 'number') audio.currentTime = d.seekTime; });
+    }
+
+    function renderPlaylist() {
+      playlistEl.innerHTML = '';
+      tracks.forEach((t, idx) => {
+        const div = document.createElement('div');
+        div.className = 'track' + (idx === currentIndex ? ' active' : '');
+        const meta = document.createElement('div');
+        meta.className = 'track-meta';
+        meta.innerHTML = `<div class="track-title">${idx+1}. ${escapeHtml(t.title)}</div><div class="track-sub">${escapeHtml(t.artist)}</div>`;
+        meta.onclick = () => playTrack(idx);
+        const actions = document.createElement('div');
+        actions.className = 'track-actions';
+        if (tracks.length > 1) {
+          const del = document.createElement('button');
+          del.className = 'ghost btn-sm'; del.textContent = 'Xoá';
+          del.onclick = (ev) => { ev.stopPropagation(); tracks.splice(idx, 1); if (currentIndex >= tracks.length) currentIndex = 0; saveTracks(); renderPlaylist(); };
+          actions.appendChild(del);
+        }
+        div.append(meta, actions); playlistEl.appendChild(div);
+      });
+    }
+
+    async function playTrack(index) {
+      if (!tracks.length) return;
+      hideAlert();
+      currentIndex = (index + tracks.length) % tracks.length;
+      const track = tracks[currentIndex], playbackUrl = buildPlaybackUrl(track.audioUrl);
+      titleEl.textContent = track.title; artistEl.textContent = track.artist; coverEl.src = track.coverUrl || '';
+      renderPlaylist();
+      if (!(await probeStreamBeforePlay(track.audioUrl, playbackUrl))) return;
+      audio.src = playbackUrl; audio.load();
+      try { await audio.play(); updateMediaSession(track); log('Playing', { title: track.title }); }
+      catch (e) { log('Play error', { error: e.message }); }
+    }
+
+    async function prefetchNextTrack() {
+      if (tracks.length < 2 || isPreloading) return;
+      const nextIndex = (currentIndex + 1) % tracks.length;
+      const key = `${proxyEnabled}|${getNormalizedProxyBase()}|${nextIndex}`;
+      if (key === lastPrefetchKey) return;
+      isPreloading = true;
+      try { await fetch(buildPlaybackUrl(tracks[nextIndex].audioUrl), { method: 'GET', headers: { Range: 'bytes=0-1' } }); lastPrefetchKey = key; }
+      catch {} finally { isPreloading = false; }
+    }
+
+    audio.addEventListener('loadedmetadata', () => { seekSlider.max = Number.isFinite(audio.duration) ? audio.duration : 100; durTimeEl.textContent = fmtTime(audio.duration); });
+    audio.addEventListener('timeupdate', () => {
+      if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+      if (!isSeeking) { seekSlider.max = audio.duration; seekSlider.value = audio.currentTime; }
+      curTimeEl.textContent = fmtTime(audio.currentTime); durTimeEl.textContent = fmtTime(audio.duration);
+      if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
+        navigator.mediaSession.setPositionState({ duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(audio.currentTime, audio.duration) });
+      }
+      if (audio.duration - audio.currentTime <= 20) prefetchNextTrack();
+    });
+    seekSlider.addEventListener('input', () => { isSeeking = true; curTimeEl.textContent = fmtTime(Number(seekSlider.value)); });
+    seekSlider.addEventListener('change', () => { audio.currentTime = Number(seekSlider.value); isSeeking = false; });
+    audio.addEventListener('ended', () => { if (currentIndex === tracks.length - 1 && !loopPlaylist) { log('Playlist finished'); return; } playTrack(currentIndex + 1); });
+    audio.addEventListener('error', () => { const c = audio.error?.code || 'unknown'; if (isLikelyM3u8(audio.currentSrc || '')) showAlert('Lỗi phát HLS (.m3u8)', `Code ${c}.`, true); else log('Audio error', { code: c }); });
+    document.addEventListener('visibilitychange', () => log('Visibility', { state: document.visibilityState }));
+
+    proxyInput.addEventListener('change', () => { localStorage.setItem(STORAGE_KEYS.proxyUrl, proxyInput.value.trim()); lastPrefetchKey = ''; syncUI(); });
+    toggleProxyBtn.onclick = () => { proxyEnabled = !proxyEnabled; localStorage.setItem(STORAGE_KEYS.proxyEnabled, String(proxyEnabled)); lastPrefetchKey = ''; syncUI(); };
+    loopBtn.onclick = () => { loopPlaylist = !loopPlaylist; localStorage.setItem(STORAGE_KEYS.loop, String(loopPlaylist)); syncUI(); };
+    checkProxyBtn.onclick = async () => {
+      const base = getNormalizedProxyBase(); localStorage.setItem(STORAGE_KEYS.proxyUrl, proxyInput.value.trim()); syncUI();
+      if (!base) { proxyStatusEl.textContent = 'URL proxy không hợp lệ.'; return; }
+      proxyStatusEl.textContent = 'Đang kiểm tra /health...';
+      try { const r = await fetch(`${base}/health`); proxyStatusEl.textContent = r.ok ? `OK (${r.status}) — ${base}` : `Lỗi ${r.status}`; if (r.status === 403) showAlert('Proxy trả 403', base, true); }
+      catch (e) { proxyStatusEl.textContent = `Lỗi: ${e.message}`; }
+    };
+
+    document.getElementById('alertClose').onclick = hideAlert;
+    document.getElementById('playBtn').onclick = () => { if (!audio.src) return playTrack(currentIndex); audio.paused ? audio.play().catch((e) => log('Play err', { error: e.message })) : audio.pause(); };
+    document.getElementById('prevBtn').onclick = () => playTrack(currentIndex - 1);
+    document.getElementById('nextBtn').onclick = () => playTrack(currentIndex + 1);
+    document.getElementById('addBtn').onclick = () => {
+      const u = document.getElementById('customUrl').value.trim(), t = document.getElementById('customTitle').value.trim();
+      if (!u) return;
+      try { new URL(u); } catch { showAlert('URL không hợp lệ', u); return; }
+      tracks.push({ title: t || `${isLikelyM3u8(u)?'[HLS] ':''}Stream #${tracks.length+1}`, artist: 'Manual URL', album: 'PWA Audio', coverUrl: `https://picsum.photos/seed/${Date.now()}/512/512`, audioUrl: u });
+      saveTracks(); document.getElementById('customUrl').value = ''; document.getElementById('customTitle').value = ''; renderPlaylist();
+    };
+    document.getElementById('resetTracksBtn').onclick = () => { tracks = structuredClone(DEFAULT_TRACKS); currentIndex = 0; saveTracks(); renderPlaylist(); };
+    document.getElementById('copyJsonBtn').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify({ proxyEnabled, proxyBase: getNormalizedProxyBase(), currentIndex, logs }, null, 2)); log('Copied JSON'); } catch {} };
+    document.getElementById('clearLogBtn').onclick = () => { logs.length = 0; logEl.textContent = ''; };
+
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('./sw.js').then(() => { swBadgeEl.textContent = 'SW: active'; }, () => { swBadgeEl.textContent = 'SW: off'; });
+    } else swBadgeEl.textContent = 'SW: dev';
+
+    syncUI(); renderPlaylist();
+  </script>
+</body>
+</html>
